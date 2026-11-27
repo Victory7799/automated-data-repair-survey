@@ -1,0 +1,380 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.25cm]{geometry}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{setspace}
+\setstretch{1.04}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small,labelfont=bf}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!45!black,
+pdftitle={Efficient Architectures for Automated Data Repair: A Critical Survey (2026)},
+pdfsubject={First Research Report, Data Engineering},
+pdfauthor={Yang Peijie},
+pdfkeywords={data repair, data cleaning, small language models, calibrated abstention, agentic data engineering}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize Efficient Architectures for Automated Data Repair}
+\fancyhead[R]{\footnotesize 2026 Literature Survey}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\newcommand{\paper}[1]{\textit{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{1.0cm}
+{\small First Research Report \quad$\cdot$\quad Data Engineering \quad$\cdot$\quad 27 November 2026\par}
+\vspace{1.6cm}
+{\LARGE\bfseries Efficient Architectures for Automated Data Repair\par}
+\vspace{0.5cm}
+{\Large A Critical Survey of Small-Model, Hybrid, and Agentic Approaches (2026)\par}
+\vspace{0.7cm}
+{\large Evidence from ten post-January-2026 studies on tabular and time-series data\par}
+\vspace{1.8cm}
+{\large
+Student: \underline{Peijie Yang}\\[0.35cm]
+Student ID: \underline{26723824}\\[0.35cm]
+Course: Data Engineering\par}
+\vfill
+\begin{minipage}{0.88\textwidth}
+\small
+\textbf{Abstract.} Data repair---the detection and correction of erroneous or missing values---is a core data-engineering task and a natural application of large language models (LLMs). The 2026 literature, however, has shifted from prompting frontier models towards smaller, specialised, and hybrid systems. This report critically surveys ten research papers published between January and November 2026 that propose or evaluate efficient architectures for automated data repair on tabular and multivariate time-series data, with a focus on models of at most 30 billion parameters. We organise the literature into five architecture families: specialist small-language-model (SLM) ensembles, instructor--corrector collaboration, last-mile repair, post-training of compact numerical models, and agentic or reinforcement-learning pipelines. A comparative analysis of reported results shows that small models are not merely cheaper approximations of frontier models: when paired with task decomposition, calibrated abstention, executable verification, or targeted post-training, 1B--30B systems can match or exceed much larger models on narrow repair tasks at a small fraction of inference cost. The same evidence, however, exposes three weaknesses that are more important than raw accuracy: supervision is expensive and often synthetic; evaluation is fragmented and frequently optimistic; and agentic capability does not improve performance monotonically. We conclude that the field's central challenge is no longer model size but the design of reliable supervision, abstention, and evaluation for repair decisions under uncertainty.
+\end{minipage}
+\par\vspace{0.55cm}
+{\small\textbf{Keywords:} data repair, data cleaning, small language models, knowledge distillation, calibrated abstention, agentic data engineering, tabular data\par}
+\end{titlepage}
+
+\section{Introduction}
+
+Data preparation is estimated to consume 60--80\% of the effort in a typical data-science project, and missing or erroneous cells are among its most common defects. A recent survey of LLM-based data preparation reports that the field is moving from rule-based, model-specific pipelines to prompt-driven and agentic workflows, but also identifies prohibitive cost, persistent hallucination, and weak evaluation as unresolved barriers \cite{zhou2026survey}. The economic tension is easy to state: a frontier model may repair a cell well, but a spreadsheet or lakehouse contains billions of cells, and a false repair can silently corrupt downstream analytics. A system that is accurate but expensive, or cheap but overconfident, is not deployable.
+
+This tension explains the particular shape of the 2026 literature. Instead of asking whether a single large model can clean data end-to-end, researchers increasingly ask how to decompose repair into sub-problems that smaller models can handle: selecting the relevant columns, generating a repair candidate, deciding whether to trust it, executing a check, or learning a cleaning policy. The result is a family of architectures that sit between classical data cleaning and frontier-model prompting: specialist SLMs, teacher--student collaboration, last-mile fine-tuning, numerical post-training, and agentic pipelines with tools and provenance. This mirrors the broader shift from prompt-driven preparation to agentic workflows documented by Zhou et al.\ \cite{zhou2026survey} and by workflow-generation systems such as AutoDCWorkflow \cite{autodcworkflow}.
+
+\subsection{Scope and research questions}
+
+We define \emph{data repair} as the detection and correction of erroneous, missing, or malformed values in structured data, including cell-level imputation, table explicitation (recovering a table from unstructured text), and the construction of cleaning pipelines. We include multivariate time-series cleaning because it shares the same decision problem---which defect to fix, in which order, with which operator---and because it exposes evaluation issues that tabular work tends to hide. We exclude entity resolution and schema matching, which are integration tasks with different supervision and metrics; they deserve a separate survey.
+
+The review is guided by four questions:
+\begin{enumerate}[leftmargin=1.4em,itemsep=0.15em,topsep=0.2em]
+\item \textbf{Architectures.} Which efficient architectures have been proposed, and how do they divide labour between large and small models?
+\item \textbf{Supervision.} Where do training signals come from, and what assumptions do synthetic errors, teacher labels, and reinforcement rewards encode?
+\item \textbf{Evidence.} What do the reported results actually establish, and how comparable are they across datasets and metrics?
+\item \textbf{Deployability.} Under what conditions can a sub-30B system replace or augment a frontier model in a data-engineering pipeline?
+\end{enumerate}
+
+\subsection{Contributions}
+
+This report makes three contributions. First, it provides a structured, paper-by-paper analysis of ten 2026 studies, with consistent attention to architecture, supervision, evidence, and limitations. Second, it compares the studies along five axes---accuracy, cost, data efficiency, robustness, and evaluation validity---and shows that the reported gains are real but narrower than the headlines suggest. Third, it distils the literature into a set of design recommendations and open problems, including selective prediction with risk guarantees, cost-aware benchmarking, and supervision that does not assume synthetic errors are realistic.
+
+\section{Background and Taxonomy}
+
+\subsection{The repair problem}
+
+Let $D$ be a table with $n$ rows and $d$ columns, and let $E$ be the set of erroneous cells. A repair system outputs $D'$ that differs from $D$ only on cells it believes are wrong, with the goal of maximising agreement with an unavailable clean table $D^\ast$ on $E$ while leaving correct cells untouched. Three quantities matter in practice: \emph{detection} (did the system find the right cells?), \emph{correction} (did it produce the right value?), and \emph{preservation} (did it avoid damaging correct values?). Classical constraint-based methods excel when functional dependencies or denial constraints are known; learning-based methods exploit statistical regularities; LLM-based methods add world knowledge and semantic reasoning but also hallucination and cost \cite{zhou2026survey}.
+
+A useful distinction, emphasised by several 2026 papers, is between \emph{repair as generation} and \emph{repair as decision}. Generative systems produce a value for every flagged cell; decision systems decide whether to repair, abstain, flag for review, or preserve the original. The second formulation is more appropriate for high-stakes data engineering, because the cost of a false repair is asymmetric: a missed error leaves a known defect, whereas a wrong ``fix'' can propagate silently. This is why calibrated confidence and abstention recur throughout the papers reviewed here.
+
+\subsection{Task families}
+
+We group the corpus into four task families, although individual papers sometimes span more than one.
+
+\textbf{(i) Cell-level imputation and correction.} The system fills a missing cell or replaces an erroneous one, typically with access to the row, column, and table context. Auto-Fill \cite{autofill}, LasRepair \cite{lasrepair}, MoMaTune \cite{momatune}, and the imputation benchmark of Mangussi et al.\ \cite{imputationbench} belong here.
+
+\textbf{(ii) Table explicitation and last-mile repair.} The input is unstructured text (for example, clipboard text copied from a PDF), and the output is a structured table. A first model produces a draft; a second model repairs its residual errors. LIFT \cite{lift} is the representative study.
+
+\textbf{(iii) Pipeline synthesis and agentic preparation.} The system does not repair a single cell but composes operators (deduplicate, impute, standardise, join, aggregate) into an executable pipeline that produces an analysis-ready table. DeepPrep \cite{deepprep} and the evidence-grounded agent of Fadlallah \cite{agenticcleaning} belong here.
+
+\textbf{(iv) Time-series cleaning.} Multiple defects (missing values, duplicates, outliers, constraint violations) co-occur, and the order of cleaning operators changes the result. AegisTS \cite{aegists} treats this as a sequential decision problem.
+
+Two evaluation resources cut across the families: Clean Me If You Can \cite{cleanme}, a large real-world address benchmark, and the imputation benchmark \cite{imputationbench}, which compares LLMs with statistical imputers under MCAR, MAR, and MNAR mechanisms.
+
+\subsection{Why 30 billion parameters?}
+
+The 30B threshold is not a natural boundary but a deployment boundary. A 30B model can be served on a single high-end GPU with 4-bit quantisation, fine-tuned with parameter-efficient methods, and audited by a small team; frontier models cannot. The threshold also captures a meaningful research question: once a model is small enough to be specialised, does specialisation recover the capability lost by scaling down? The 2026 evidence suggests a qualified yes for narrow, well-specified repair tasks, but not for open-world knowledge tasks.
+
+Three efficiency mechanisms recur. \emph{Specialisation} trains separate models for distinct sub-skills (knowledge retrieval, textual reasoning, code-based calculation), avoiding interference between generation modes. \emph{Distillation} transfers labels or rationales from a large teacher to a small student, often without gold labels. \emph{Parameter-efficient fine-tuning} (LoRA, quantisation) makes adaptation cheap. The papers reviewed here use all three, but they differ sharply in how much supervision they require.
+
+\subsection{Metrics and their pitfalls}
+
+Reported metrics include cell-level precision, recall, and F1; Error Drop Rate (EDR) and Record Distance Reduction Rate (RDRR); Normalised Root Mean Square Error (NRMSE); Tree Edit Distance Similarity (TEDS); downstream accuracy or macro-F1; and monetary or latency cost. These metrics are not interchangeable. Cell-level F1 rewards detecting and fixing individual cells but says nothing about whether a downstream model improves; downstream accuracy can improve under noise \cite{cleanme}; NRMSE rewards statistical closeness, whereas spreadsheet repair requires exact correctness or abstention \cite{autofill}; TEDS measures structural similarity but not whether the repaired value is semantically right \cite{lift}. A recurring weakness of the literature is that each paper optimises the metric that flatters its architecture, making cross-paper comparison hazardous.
+
+\section{Review Methodology}
+
+We searched arXiv (cs.DB, cs.LG, cs.CL, cs.AI) for papers submitted between 1 January and 20 November 2026, using combinations of \emph{data repair}, \emph{data cleaning}, \emph{missing value imputation}, \emph{table explicitation}, \emph{data preparation}, \emph{small language model}, and \emph{agentic data cleaning}. We screened titles and abstracts for four criteria: (i) the paper addresses detection or correction of erroneous values in structured data; (ii) it proposes a method or provides a systematic empirical evaluation, rather than only a position statement; (iii) the proposed system or primary evaluation targets models of at most 30B parameters, or the paper supplies evidence directly relevant to that regime; and (iv) sufficient methodological detail and numerical results are available to permit critical appraisal. We excluded entity resolution, schema matching, purely classical constraint repair without a learned component, and papers whose full text was unavailable.
+
+The final corpus contains ten papers. This is a critical survey, not a PRISMA-style systematic review: the corpus is purposive, and the selection favours architectural diversity over exhaustive coverage. For each paper we coded the task, model family and size, supervision signal, datasets, metrics, headline result, cost evidence, and stated or inferred limitations. The coding sheet is summarised in Table~\ref{tab:corpus}. All numerical claims below are the authors' reported values; we did not re-run experiments. This is itself a limitation, and we flag places where the reported numbers are not directly comparable.
+
+\section{Paper-by-Paper Analysis}
+
+\subsection{Auto-Fill: specialist SLMs with calibrated abstention}
+
+\paper{Problem.} Missing-value prediction in spreadsheets must be both exact and high-precision: a plausible but wrong value is worse than no suggestion. Frontier reasoning models are accurate on some tables but cost too much to run over every spreadsheet, and they are overconfident.
+
+\paper{Method.} Auto-Fill \cite{autofill} post-trains three Qwen3-8B specialists, one for each capability the authors identify as necessary: world knowledge, text-based reasoning over inter- and intra-column patterns, and code-based reasoning for arithmetic relations. The knowledge specialist is trained on 30K direct question--answer pairs; the reasoning and coding specialists are trained on 50K examples distilled from DeepSeek-R1. Each specialist is calibrated with isotonic regression on 2,000 held-out cases. At inference, a calibrated ensemble selects the most confident specialist or abstains if no calibrated probability exceeds a user-specified precision threshold (0.9 in the main experiments). The authors also train 1.7B and 4B variants, and a GPT-4.1-mini variant.
+
+\paper{Evidence.} On 11 benchmarks and 2,200 real tables, Auto-Fill-Qwen achieves mean recall at precision 0.9 of 0.63, and Auto-Fill-GPT 0.66, compared with 0.56 for o3-pro, 0.51 for GPT-5.2, and 0.38 for Gemini 3 Pro. The Qwen variant costs about $1.5\times10^{-3}$ per query versus $1.8\times10^{-1}$ for o3-pro, i.e.\ less than 1\% of the cost. The 1.7B variant reaches 0.362/0.352 (ID/OOD), showing that specialisation survives aggressive downsizing, though quality improves with scale.
+
+\paper{Critical assessment.} This is the cleanest demonstration in the corpus that decomposition plus calibration can beat a frontier monolith on a narrow task. Two caveats matter. First, the benchmark masks exactly one cell per table and filters out tables with more than 70\% missing values; real spreadsheets contain blocks of missing cells whose values are interdependent, a case the authors explicitly leave to future work. Second, the ``cost'' figure covers inference only; it excludes the 30K--50K teacher-labelled examples and the engineering of three separate training pipelines. The result is therefore a strong existence proof, not a total-cost argument.
+
+\subsection{LasRepair: LLM instructor, SLM corrector, EM refinement}
+
+\paper{Problem.} Generative repair methods either repair directly in a noisy raw context or treat uncertain LLM outputs as authoritative repairs. Both choices degrade quality: the context contains the errors being repaired, and the model's confidence is not calibrated.
+
+\paper{Method.} LasRepair \cite{lasrepair} separates \emph{what context to use} from \emph{how to repair a cell}. An LLM instructor (GPT-5, with GPT-4o as an ablation) builds a column-influence graph and selects, for each target column, an $h$-hop context set of related columns. A small corrector---T5-large, 0.77B parameters---is fine-tuned to map the selected context and a dirty cell to a repair. LasRepair+ turns the procedure into an EM loop: the E-step repairs the table with the current corrector, and the M-step re-trains the corrector on the repaired table while refining the context. LasRepair++ adds column-calibrated confidence: token probabilities are temperature-scaled and thresholded per column, then aggregated into row weights that down-weight unreliable repairs during training.
+
+\paper{Evidence.} On seven real-world datasets, LasRepair++ achieves mean F1 0.8130 versus 0.6882 for the strongest dataset-wise baseline, an 18.1\% relative gain (range 5.6--26.8\%). EDR rises from 0.6121 to 0.7702 and RDRR from 0.6661 to 0.8201. Training time is about 40\% lower than GIDCL, and repair time is 74\% lower than GIDCL and 69\% lower than Jellyfish. Ablations attribute the largest gain to the EM procedure (F1 falls to 0.6736 without it), followed by confidence weighting (0.7314) and the instructor (a 1.81\% drop).
+
+\paper{Critical assessment.} LasRepair is the most complete architectural argument in the corpus: it shows that a 0.77B corrector can outperform LLM-based repair when the LLM is used as a context selector rather than a per-cell generator. The reliance on GPT-5 for context selection is a hidden cost, though the instructor is called once per column rather than once per cell. The EM loop also risks confirmation bias: if the corrector systematically mis-repairs a column, the M-step can reinforce that error, and the confidence weighting only partially mitigates it. The evaluation uses seven benchmark datasets with injected errors; the method's behaviour on naturally dirty, schema-heterogeneous tables remains open.
+
+\subsection{LIFT: last-mile fine-tuning for table explicitation}
+
+\paper{Problem.} Copying a table from a PDF yields unstructured clipboard text. A general LLM can produce a draft table, but the draft often has structural and content errors. Fine-tuning an SLM end-to-end is an alternative, but it requires large amounts of task-specific data.
+
+\paper{Method.} LIFT \cite{lift} uses GPT-4o to produce an initial table, then fine-tunes an SLM (Llama 3.2 1B/3B, Qwen3 4B, Mistral 7B/24B, Phi-4 14B) on the \emph{last-mile} task: given the input text and the GPT-4o draft, output the corrected table. The decomposition is motivated probabilistically: $P_{\text{LIFT}}(y\mid x)=\sum_{\hat y}P_{\text{LLM}}(\hat y\mid x)P_{\text{SLM}}(y\mid x,\hat y)$, which can exceed the LLM's direct probability if the repair module is reliable. The alternative is end-to-end fine-tuning (EEFT), where the SLM sees only the input text.
+
+\paper{Evidence.} On 2,596 test tables from PubTabNet, FinTabNet, and SciTSR, LIFT matches or exceeds EEFT on TEDS for every tested model. The best LIFT result is 0.936 TEDS with Phi-4 14B, close to GPT-4o's 0.951, and Mistral 24B reaches 0.946. With only 1,000 training examples, Mistral-7B LIFT reaches 0.875 TEDS versus 0.731 for EEFT, a gain of 0.144; at 6,000 examples the gap narrows to 0.920 versus 0.858. LIFT is also more robust to input-format variation.
+
+\paper{Critical assessment.} LIFT's contribution is the demonstration that \emph{where} fine-tuning is applied matters more than \emph{how much} data is used. Repair is a simpler function than end-to-end extraction, so a small model can learn it from little data. The dependence on GPT-4o for the draft is a cost and a single point of failure; the evaluation filters out drafts that are already close to ground truth, so the benchmark measures repair of moderately broken tables rather than recovery from arbitrary corruption. TEDS also rewards structural similarity, not downstream usability.
+
+\subsection{MoMaTune: post-training compact models for numerical records}
+
+\paper{Problem.} Decoder language models tokenise numbers as digit strings and are trained on next-token loss, which does not encode numerical magnitude or dependencies between fields. As a result, even capable models are poor at masked-value completion in numerical records.
+
+\paper{Method.} MoMaTune \cite{momatune} is a two-stage post-training framework. Stage 1 (MODEL) applies ordinary next-token prediction densely over every visible token of label-free serialised records, optionally with a MATCH regulariser that aligns representations of two partial views of the same record. Stage 2 (TUNE) applies answer-masked supervised fine-tuning to a downstream target. The method is architecture-agnostic and is evaluated on Qwen2.5-1.5B, Qwen3-4B, Qwen3.5-9B, and Qwen3.8-27B.
+
+\paper{Evidence.} On eight public datasets with 169,285 records (339 of 340 input fields numerical), Stage 1 at 1.5B raises the eight-dataset masked-value imputation aggregate from 0.106 to 0.401; field-order permutation raises it to 0.448. At 27B, the same recipe raises imputation from 0.479 to 0.613. Target prediction improves by 2.6\%, 2.2\%, 1.0\%, and 1.6\% at 1.5B, 4B, 9.6B, and 27B respectively, and the gains persist across scales.
+
+\paper{Critical assessment.} MoMaTune is the strongest evidence that \emph{pre-training objective design} can substitute for scale on numerical data: a 1.5B model with dense record modelling beats a frozen 7B decoder on several imputation datasets. The result is narrowly scoped, however. The benchmark is almost entirely numerical, the method is evaluated on classification-style targets, and TUNE reduces general record-completion ability while improving target prediction. The paper does not establish a fitted scaling law, because the model-size sweep changes architecture and tokenizer. For mixed-type tables with free text, the evidence is much weaker.
+
+\subsection{DeepPrep: tree-based agentic data preparation}
+
+\paper{Problem.} Autonomous data preparation must turn heterogeneous source tables into a target schema. One-shot code generation is ungrounded; ReAct-style agents follow a linear trajectory and cannot revise earlier decisions when a downstream failure reveals them.
+
+\paper{Method.} DeepPrep \cite{deepprep} maintains a tree of materialised intermediate tables. Each node is an execution state; each edge is an operator. The agent plans, orchestrates, and executes operators, and can backtrack to an earlier node when execution feedback shows that a choice was wrong. Training is progressive: a cold-start stage teaches operator syntax and tree interaction, then multi-turn reinforcement learning with a hybrid outcome/process reward refines the policy. The authors release models from 0.6B to 14B parameters.
+
+\paper{Evidence.} On Synth-Spider, DeepPrep with Qwen3-14B reaches 67.18 exact-match accuracy, compared with 67.03 for GPT-5 and 69.92 for Claude-4, at roughly 15$\times$ lower inference cost than GPT-5 and 57$\times$ lower than Claude-4. Accuracy scales from 31.20 at 0.6B to 67.18 at 14B; on the out-of-domain Synth-Bird set, the 8B model reaches 53.39 versus 46.17 for Qwen2.5-7B.
+
+\paper{Critical assessment.} DeepPrep shows that agentic search is most valuable when actions are executable and feedback is cheap: the tree gives the agent a way to recover from non-local mistakes, and the small models learn the operator grammar well enough to rival a frontier model. The evaluation is on synthesised pipelines derived from NL2SQL benchmarks, which may be simpler and more regular than real enterprise preparation. The 15$\times$ cost claim is inference-only and excludes the cost of generating synthetic training tasks and running RL. The method also assumes a target schema is given, whereas many real preparation tasks begin with an ambiguous intent.
+
+\subsection{AegisTS: hierarchical reinforcement learning for time-series cleaning}
+
+\paper{Problem.} Multivariate time series suffer from co-occurring missing values, duplicates, outliers, and constraint violations. Cleaning operators interact, so their order matters, and clean ground truth is rarely available.
+
+\paper{Method.} AegisTS \cite{aegists} formulates cleaning as a sequential decision problem. A high-level agent selects the next quality issue to address; a low-level agent selects a cleaning operator for that issue. A data-quality detector mines constraints from the dirty data and produces a state representation. A dual-stage reward combines upstream quality signals (reductions in issue rates) with downstream performance from a lightweight proxy model, avoiding the need for clean ground truth. The hierarchical decomposition reduces the search space from exponential to linear in the number of operators.
+
+\paper{Evidence.} On four real-world datasets and six dataset--task configurations, AegisTS reports up to 96\% improvement in cleaning quality and 27\% improvement in downstream performance over strong baselines. It transfers a policy trained on one dataset to another with a peak gain of +0.1589 and a negligible dip in the reverse direction. The paper reports a one-time training overhead but lower per-dataset cleaning cost than exhaustive search.
+
+\paper{Critical assessment.} AegisTS is important because it treats cleaning as a \emph{pipeline} problem rather than a cell problem, and because it learns without clean labels. The reward is nevertheless a proxy: it combines mined constraints and a lightweight downstream model, either of which can be wrong. The evaluation uses injected errors and a small set of datasets; the transfer results are encouraging but cover only same-task transfers. The system is also not an LLM, which limits its ability to use semantic knowledge, but makes its cost profile attractive.
+
+\subsection{L2C-TFM: model-aware cleaning for tabular foundation models}
+
+\paper{Problem.} Tabular foundation models such as TabPFN v2 achieve strong zero-shot accuracy on small tables, but their in-context learning assumes approximately clean inputs. Missing values, outliers, and duplicates create a prior mismatch that degrades accuracy and calibration.
+
+\paper{Method.} L2C-TFM \cite{l2ctfm} learns a policy that sequences cleaning operators (imputation, outlier removal, scaling) for a TabPFN v2 \cite{tabpfn} downstream model. The state is a nine-dimensional quality profile; the action space is parameterised; the reward combines TabPFN accuracy with a distributional-stability term that penalises drift from the dirty data. The authors compare seven reward designs and use PPO/DQN/A2C policies.
+
+\paper{Evidence.} Across ten OpenML datasets and eight seeds, the model-aware reward matches a random-forest reward on accuracy ($p=0.38$), with a benefit confined to minority-class macro-F1 under class imbalance (partly a threshold effect). It leaves calibration essentially unchanged (ECE change $-0.0003$, $p=0.83$). Three of seven reward designs collapse to degenerate strategies such as deleting rows or imputing every cell. A policy pre-trained on one dataset transfers to held-out datasets, reaching within 5\% of a from-scratch policy's reward in about 2,000 steps.
+
+\paper{Critical assessment.} This is the most valuable negative result in the corpus. It shows that ``model-aware'' cleaning is not automatically better than a simple random-forest reward, that reward engineering is fragile, and that cleaning can move data \emph{away} from the foundation model's prior. The paper is candid about the gap between its motivating objective (prior alignment) and its implemented reward (distance to dirty data). Its practical lesson is that a cleaning policy should be evaluated against a no-cleaning baseline and a simple supervised baseline before claims of model-awareness are made.
+
+\subsection{Agentic data cleaning without a clean reference}
+
+\paper{Problem.} Without a trusted clean reference, unusual values may be genuine errors or valid observations. An agent that repairs aggressively can destroy signal; an agent that is too conservative may do nothing.
+
+\paper{Method.} Fadlallah \cite{agenticcleaning} proposes an evidence-grounded framework with profiling, LLM reasoning, executable checks, controlled evidence retrieval, source ranking, citation alignment, conservative repair, reversible scripts, and provenance logging. Seven configurations are evaluated on financial, clinical, and environmental datasets under controlled synthetic corruption, with 126 completed runs. The LLM configurations use \texttt{gpt-oss-20b}; one baseline is deterministic profiling and checking without an LLM.
+
+\paper{Evidence.} The deterministic profiling baseline achieves the highest detection F1 (0.561, precision 0.687, recall 0.484). The best LLM configuration reaches 0.421; the schema-only LLM baseline reaches 0.013. Adding executable tools raises F1 from 0.307 to 0.402, but further capabilities do not improve it monotonically. Only one configuration achieves a non-zero exact repair-match rate (0.028). The full conservative configuration performs no direct repairs, but also no unsafe or unnecessary modifications. Runtime and token use increase with capabilities; citation alignment remains weak (0.036--0.041).
+
+\paper{Critical assessment.} This is a sobering counterweight to agentic optimism. More capabilities improve \emph{safety} and \emph{evidence coverage} but not detection or repair; a simple deterministic profiler beats the agent on detection. The study is exploratory (three datasets, three repetitions, one 20B model), and its synthetic corruption may be more regular than real errors. Its main contribution is methodological: it separates detection, repair, preservation, evidence, cost, and reproducibility, and shows that these objectives trade off rather than co-improve.
+
+\subsection{Clean Me If You Can: a real-world benchmark}
+
+\paper{Problem.} Data-cleaning research is evaluated mostly on small or synthetic datasets. Systems that perform well in controlled settings may fail on real, large, messy data.
+
+\paper{Method.} Clean Me If You Can \cite{cleanme} provides a real-world address dataset with up to 9.3 million records and ground truth obtained from geocoding services plus manual post-processing. It includes country- and POI-based slices and evaluates rule-based (Horizon, UniClean), learning-based (Raha, Baran, DataWig, HoloClean), and LLM-based (Glock et al.) approaches on detection, correction, runtime, and memory.
+
+\paper{Evidence.} No approach reliably cleans the dataset. On the shopping-center slice, Raha is the strongest detector (F1 around 0.90), while correction F1 is much lower: Baran 0.40, DataWig 0.27, HoloClean 0.004, and the LLM approach 0.25. On the library slice, correction is weaker still (Baran 0.12, the LLM approach 0.29). On the full-named dataset, Baran reaches 0.46 correction F1, the LLM approach 0.42, and DataWig 0.18. Detection recall is often high while correction F1 is near zero, because systems can flag a cell without producing the right value. LLM-based cleaning has low memory use but linear API cost and timeout risk; learning-based methods hit memory or time limits at scale.
+
+\paper{Critical assessment.} The benchmark's main lesson is that detection and correction are different problems, and that high detection scores can coexist with near-useless repair. Its limitations are acknowledged: the data is low-dimensional, skewed towards the US and Europe, and ground truth reflects one geocoding standard. Nevertheless, it is the strongest available corrective to the synthetic-error optimism of the rest of the corpus.
+
+\subsection{Do LLMs really outperform statistical imputers?}
+
+\paper{Problem.} LLM-based imputation is often compared with weak baselines on small, domain-specific datasets. It is unclear whether the advantage comes from statistical modelling or from prior exposure to public datasets.
+
+\paper{Method.} Mangussi et al.\ \cite{imputationbench} benchmark five LLMs (Xiaomi MiMo-V2-Flash, Mistral Devstral 2, Gemini 3.0 Flash, GPT-4.1 Nano, Claude 4.5 Sonnet) against six statistical and learning-based imputers (kNN, MICE, missForest, SAEI, SoftImpute, TabPFN) on 29 datasets (20 real, 9 synthetic) under MCAR, MAR, and MNAR at 5\%, 10\%, and 20\% missingness, using zero-shot prompting and NRMSE.
+
+\paper{Evidence.} Gemini 3.0 Flash and Claude 4.5 Sonnet outperform traditional methods on real-world open-source datasets; for example, at 10\% MCAR, Gemini reaches NRMSE 0.172 versus 0.212 for MICE. On synthetic datasets, MICE is competitive or better, and the LLM advantage disappears. LLM imputation also incurs much higher runtime and monetary cost. The authors attribute the real-data advantage to semantic priors acquired from internet-scale pre-training, and warn that this creates a contamination-like confound.
+
+\paper{Critical assessment.} This is the most important cautionary study for the small-model agenda. If LLM imputation wins mainly because the model has seen the dataset or its domain, then the advantage will not transfer to private or novel data---exactly the setting where data engineering matters most. The study is limited to zero-shot prompting and five LLMs, and financial constraints prevented a broader model sweep. Its conclusion is nonetheless clear: benchmarks must include private, synthetic, and temporally held-out data before claims of general imputation ability are credible.
+
+\section{Comparative Analysis}
+
+\subsection{What the corpus looks like}
+
+Table~\ref{tab:corpus} summarises the ten papers. The corpus is deliberately heterogeneous: four papers focus on cell- or table-level repair (Auto-Fill, LasRepair, LIFT, MoMaTune), four on pipeline-level cleaning or policy learning (DeepPrep, AegisTS, L2C-TFM, Agentic cleaning), and two are evaluation resources (Clean Me, the imputation benchmark). The LLM-based systems range from 0.77B (T5-large in LasRepair) to 27B, with most in the 1B--14B range; the RL and tabular-foundation-model systems use much smaller policy networks. Seven papers report some cost or latency evidence; few report a full cost breakdown that includes training or teacher labelling.
+
+\begin{table}[htbp]
+\centering
+\caption{Corpus overview. ``Size'' refers to the proposed or primary model; evaluation papers list the models they benchmark.}
+\label{tab:corpus}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}p{2.25cm}p{2.05cm}p{2.1cm}p{3.1cm}X@{}}
+\toprule
+\textbf{Paper} & \textbf{Task} & \textbf{Model size} & \textbf{Supervision} & \textbf{Headline evidence} \\
+\midrule
+Auto-Fill \cite{autofill} & Missing-cell prediction & Qwen3 1.7B--8B; GPT-4.1 mini & SFT + R1 distillation + isotonic calibration & 11 benchmarks, 2,200 tables; R@P=0.9 0.63--0.66 vs 0.56 (o3-pro) at $<$1\% cost \\
+LasRepair \cite{lasrepair} & Cell repair & T5-large 0.77B + GPT-5 instructor & EM pseudo-labels + confidence weighting & 7 datasets; F1 0.813 vs 0.688 (+18.1\%); 74\% faster repair than GIDCL \\
+LIFT \cite{lift} & Table explicitation & 1B--24B SLM + GPT-4o draft & Last-mile SFT on 1K--9K tables & 2,596 tables; 0.936 TEDS (14B); +0.144 TEDS at 1K examples \\
+MoMaTune \cite{momatune} & Numerical records / imputation & Qwen 1.5B--27B & Dense next-token post-training + SFT & 169K records; imputation 0.106$\to$0.401 at 1.5B; gains persist to 27B \\
+DeepPrep \cite{deepprep} & Data-preparation pipelines & 0.6B--14B & Progressive agentic training + RL & Synth-Spider 67.18 vs GPT-5 67.03 at 15$\times$ lower cost \\
+AegisTS \cite{aegists} & Multivariate time-series cleaning & Small HRL policies & Dual-stage RL reward, no clean labels & 4 datasets; up to 96\% quality and 27\% downstream gain \\
+L2C-TFM \cite{l2ctfm} & Cleaning policy for TabPFN & TabPFN v2 + PPO/DQN/A2C & RL with model-aware reward & 10 datasets; ties RF reward on accuracy; 3/7 rewards collapse \\
+Agentic cleaning \cite{agenticcleaning} & Reference-free cleaning & gpt-oss-20b & Prompting + tools + conservative policy & 126 runs; best LLM F1 0.421 vs 0.561 deterministic; repair match 0.028 \\
+Clean Me \cite{cleanme} & Benchmark & Rule/learning/LLM baselines & Real ground truth & 9.3M addresses; best correction F1 $\approx$0.46; no system reliable \\
+Imputation \cite{imputationbench} & Missing-data imputation & 5 frontier LLMs & Zero-shot prompting & 29 datasets; LLMs win on real data, MICE on synthetic; high cost \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Accuracy: specialisation beats scale on narrow tasks}
+
+The most consistent finding is that \emph{task decomposition} is worth more than raw model size on narrow repair tasks. Auto-Fill's 1.7B--8B specialists match or beat frontier reasoning models on high-precision missing-cell prediction. LasRepair's 0.77B corrector outperforms LLM-based repair when the LLM is demoted to context selection. LIFT's 14B repair model comes within 0.015 TEDS of GPT-4o while using a fraction of the inference cost. DeepPrep's 14B agent matches GPT-5 on pipeline synthesis at 15$\times$ lower cost.
+
+The gains are not universal. MoMaTune's improvements grow with scale and are strongest in the 1.5B--27B range; LIFT's best result uses 24B; DeepPrep improves monotonically from 0.6B to 14B. The pattern is consistent with a division of labour: small models can learn \emph{local} repair functions (given context, produce a value; given a draft, fix it), but they struggle with \emph{global} knowledge and open-ended intent. Systems that win decompose the global problem into local ones; systems that ask a small model to do everything at once do not.
+
+\subsection{Supervision: the hidden cost}
+
+Every paper in the corpus depends on a supervision signal that is expensive, synthetic, or both. Auto-Fill uses 30K--50K teacher-labelled examples and 2,000 calibration cases. LasRepair uses EM pseudo-labels derived from the model's own repairs. LIFT uses GPT-4o drafts as inputs and ground-truth tables as targets. DeepPrep synthesises 15,330 training cases from NL2SQL benchmarks and trains with RL. AegisTS and L2C-TFM learn from reward signals that are proxies for data quality. The imputation benchmark uses zero-shot prompting precisely to avoid training, but then depends on the model's prior.
+
+This has two consequences. First, reported accuracy often reflects the quality of the supervision pipeline as much as the architecture. A teacher that generates noisy labels, or a synthetic corruption process that does not match real errors, can flatter a method. Second, the true cost of a small-model system includes data curation, teacher calls, and RL training, not just inference. Only LIFT and DeepPrep report enough detail to estimate this; most papers report inference cost alone.
+
+\subsection{Architecture families and their failure modes}
+
+Table~\ref{tab:families} compares the five families. The key trade-off is between \emph{coverage} and \emph{control}. Specialist ensembles and instructor--corrector systems achieve high precision by narrowing the hypothesis space, but they require a decomposition that may not generalise across tasks. Last-mile repair is data-efficient but depends on a good draft. Post-training improves numerical competence but is domain-specific. Agentic systems are flexible and auditable but can be less accurate than simple baselines when their feedback is ungrounded.
+
+\begin{table}[htbp]
+\centering
+\caption{Architecture families: strengths, costs, and characteristic failure modes.}
+\label{tab:families}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}p{2.7cm}p{3.4cm}X X@{}}
+\toprule
+\textbf{Family} & \textbf{Exemplars} & \textbf{Strengths} & \textbf{Characteristic failure} \\
+\midrule
+Specialist SLM ensemble & Auto-Fill & High precision; calibrated abstention; low inference cost & Requires decomposable sub-skills; calibration data; can abstain too often \\
+Instructor--corrector & LasRepair & Small corrector learns from clean context; efficient at scale & Teacher cost; EM can reinforce systematic errors \\
+Last-mile repair & LIFT & Data-efficient; robust to input variation; simple objective & Depends on draft quality; repair only, not extraction \\
+Post-training compact model & MoMaTune & Improves numerical representations without labels; scales to 27B & Narrow to numerical records; TUNE reduces general completion \\
+Agentic / RL pipeline & DeepPrep, AegisTS, L2C-TFM & Flexible; can use tools and execution feedback; auditable & Reward collapse; non-monotonic gains; higher engineering cost \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Cost: claims, baselines, and missing terms}
+
+Cost claims in the corpus are striking but inconsistent. Auto-Fill reports $<$1\% of frontier-model inference cost; DeepPrep reports 15$\times$ lower cost than GPT-5; Clean Me reports that LLM cleaning is memory-light but linearly expensive per record; the imputation benchmark reports much higher runtime and monetary cost for LLMs than for MICE. These numbers are not comparable: some measure per-query API cost, some measure GPU-hours, some include training, and some ignore teacher calls. A standard cost metric should report (i) training cost, including labelling and teacher inference; (ii) inference cost per accepted repair; (iii) human review cost; and (iv) the cost of false repairs, which is often the largest term in production.
+
+The cost evidence nevertheless supports a qualitative conclusion: for high-volume, narrow repair, a specialised 1B--14B system is likely to be cheaper than a frontier model by one to two orders of magnitude. The break-even point depends on how much of the task can be decomposed and how much supervision is reusable across datasets.
+
+\subsection{Evaluation validity: the weakest link}
+
+Three evaluation problems recur. First, \emph{synthetic corruption}. Most papers inject errors with a known generator, which provides ground truth but may produce errors that are more regular and easier to detect than real ones. Clean Me shows that real address data breaks systems that perform well on synthetic benchmarks. Second, \emph{benchmark contamination and prior exposure}. The imputation benchmark finds that LLM advantages disappear on synthetic data and are likely driven by pre-training exposure to public datasets. Any evaluation on UCI or OpenML data risks measuring memorisation rather than imputation. Third, \emph{metric mismatch}. Cell-level F1, NRMSE, TEDS, and downstream accuracy measure different things; a method can improve one while degrading another. Clean Me's finding that detection F1 can be high while correction F1 is near zero is a vivid example.
+
+A fourth problem is scale. Most tabular benchmarks have hundreds or thousands of rows; production tables have millions. Clean Me is the only paper in the corpus that evaluates at millions of records, and it finds that learning-based methods hit memory limits and LLM methods hit cost limits. The field needs benchmarks that vary rows, columns, error rate, error type, and schema heterogeneity independently.
+
+\subsection{When do small models suffice?}
+
+Synthesising the evidence, small models suffice when four conditions hold:
+\begin{enumerate}[leftmargin=1.4em,itemsep=0.15em,topsep=0.2em]
+\item \textbf{The task is local.} The correct value can be inferred from the row, column, and a small context, as in missing-cell prediction or last-mile table repair.
+\item \textbf{The output is verifiable.} A parser, constraint, execution engine, or downstream model can check the repair, as in DeepPrep's operator execution or Auto-Fill's code-based specialist.
+\item \textbf{The uncertainty is calibratable.} The system can estimate when it is likely wrong and abstain, as in Auto-Fill and LasRepair++.
+\item \textbf{Supervision is reusable.} The cost of labels, teacher calls, or synthetic data can be amortised across many tables or tasks.
+\end{enumerate}
+When these conditions fail---open-world knowledge, ambiguous intent, novel schemas, or long-tail errors---scale and prior knowledge still matter, and the frontier model retains an advantage. This is not a failure of small models; it is a boundary condition that the literature should state more explicitly.
+
+\section{Open Problems and Future Directions}
+
+\paragraph{Selective prediction with risk guarantees.} Auto-Fill and LasRepair show that abstention is useful, but neither provides a guarantee that the error rate among accepted repairs is below a target. A deployable system needs conformal or PAC-style guarantees under distribution shift, and an evaluation protocol that reports coverage at a fixed risk level rather than a single F1.
+
+\paragraph{Cost-aware, multi-objective benchmarks.} The field needs a benchmark that reports accuracy, coverage, latency, memory, training cost, and human-review cost on the same tables, with real errors and private held-out data. Clean Me is a step in this direction but covers one domain and one low-dimensional schema.
+
+\paragraph{Supervision that matches real errors.} Synthetic corruption is convenient but optimistic. Future work should combine real error corpora, weak supervision from downstream tasks, and human-in-the-loop labels, and should report performance separately for synthetic and natural errors.
+
+\paragraph{Hybrid routing and cascades.} The corpus suggests a natural deployment pattern: a cheap local model handles the easy majority, a calibrated abstention policy routes uncertain cases to a larger model or a human, and an execution checker validates the result. Auto-Fill, LIFT, and LasRepair each implement one piece of this pattern; no paper evaluates the full cascade end-to-end.
+
+\paragraph{Verification-grounded agents.} DeepPrep succeeds when actions are executable; the agentic cleaning study fails when evidence is ungrounded. The lesson is to build agents around verifiers---parsers, constraint checkers, database engines, unit tests---rather than around natural-language critique. Multi-agent debate is a cautionary example: a 2026 study finds that debate improves error detection but degrades generation, because an ungrounded critic can talk a generator out of correct outputs \cite{debate}.
+
+\paragraph{Scaling laws for repair.} MoMaTune and DeepPrep show smooth gains from 1.5B to 27B and 0.6B to 14B, while Auto-Fill shows that a 1.7B specialist can be competitive. The field lacks a scaling law that predicts, for a given task, the smallest model that reaches a target precision. Such a law would make architecture choice an engineering decision rather than a matter of taste.
+
+\paragraph{Safety, privacy, and provenance.} Repair systems modify data, often without audit trails. Reversible scripts and provenance logging, as in the evidence-grounded agent, should become standard. Privacy is also under-explored: sending tables to a proprietary LLM may violate data-governance constraints, which is a further argument for local small models.
+
+\section{Conclusion}
+
+The 2026 literature on automated data repair has moved beyond the question ``can an LLM clean data?'' to the more useful question ``which model should do which part of the job?'' The ten papers reviewed here provide a coherent, if incomplete, answer. Specialist SLMs with calibrated abstention can outperform frontier models on high-precision missing-cell prediction at a fraction of the cost. Instructor--corrector architectures let a sub-billion-parameter model do the cell-level work while an LLM supplies context. Last-mile fine-tuning is strikingly data-efficient. Post-training on numerical records improves compact models without labels. Agentic pipelines can match frontier accuracy when their actions are executable and their search is structured.
+
+The same literature also shows the limits of this optimism. Supervision is expensive and often synthetic; evaluation is fragmented and frequently optimistic; agentic capability does not improve performance monotonically; and real-world benchmarks reveal a large gap between detection and correction. The central challenge for the next generation of data-repair systems is therefore not squeezing another point of F1 out of a smaller model. It is building systems that know when they do not know, that can prove their repairs, and that are evaluated on the data engineers actually have.
+
+\appendix
+\section{Selection and Coding Protocol}
+
+\textbf{Sources.} arXiv API queries over cs.DB, cs.LG, cs.CL, and cs.AI; submission window 1 January--20 November 2026. Query terms: ``data repair'', ``data cleaning'', ``missing value imputation'', ``table explicitation'', ``data preparation'', ``small language model'', ``agentic data cleaning''. Snowballing from the reference lists of the survey \cite{zhou2026survey}.
+
+\textbf{Inclusion.} (i) Structured-data repair/cleaning task; (ii) method or systematic evaluation; (iii) proposed system $\leq$30B or evidence directly relevant to that regime; (iv) full text and numerical results available. \textbf{Exclusion.} Entity resolution, schema matching, classical constraint repair without a learned component, position papers without experiments, and papers with unavailable full text.
+
+\textbf{Coding.} Task family; model family and parameter count; supervision signal; datasets and size; metrics; headline result; cost evidence; stated limitations; inferred limitations. Coding was performed by one reviewer; a second reviewer was not available, which is a limitation of this survey.
+
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{0.15em}
+
+\bibitem{autofill} Y.~Liu, Y.~He, H.~Dong, J.~Xing, S.~Han, D.~Zhang, and S.~Chaudhuri, ``Auto-Fill: Learning to Predict Missing Values Accurately with Specialist Language Models,'' arXiv:2607.19847, 2026; VLDB 2026.
+
+\bibitem{lasrepair} Q.~Chen, J.~Wang, and W.~Zhang, ``Collaborative Large and Small Language Models for Accurate and Scalable Data Repair,'' arXiv:2606.17582, 2026.
+
+\bibitem{lift} D.~Khaitan and A.~Tiwari, ``LIFT: Last-Mile Fine-Tuning for Table Explicitation,'' arXiv:2605.13424, 2026.
+
+\bibitem{momatune} W.~Lyu, J.~Zhang, L.~Sha, P.~Sun, X.~Chen, V.~Gao, et al., ``MoMaTune: Model, Match, Then Tune Language Models for Numerical Records,'' arXiv:2610.15235, 2026.
+
+\bibitem{deepprep} M.~Fan, J.~Fan, Y.~Zhang, S.~Zhang, X.~Du, J.~Song, et al., ``DeepPrep: An LLM-Powered Agentic System for Autonomous Data Preparation,'' PVLDB 19(1), 2026; arXiv:2602.07371.
+
+\bibitem{aegists} Y.~Shi, Y.~Yao, L.~Chen, M.~Khayati, Y.~Li, and T.~Li, ``AegisTS: A Hierarchical Agentic AI System with Reinforcement Learning for Multivariate Time Series Data Cleaning,'' arXiv:2605.04902, 2026.
+
+\bibitem{l2ctfm} L.~Berti-Equille, ``Model-Aware Data Cleaning for Tabular Foundation Models,'' arXiv:2604.25154, 2026.
+
+\bibitem{agenticcleaning} H.~Fadlallah, ``Agentic Data Cleaning Without a Clean Reference: An Experimental Study of Capabilities and Trade-offs,'' arXiv:2608.14765, 2026.
+
+\bibitem{cleanme} F.~Ahmadi, T.~Bernhard, M.~Abdelmaksoud, L.~Zecchini, T.~Rabl, and Z.~Abedjan, ``Clean Me If You Can: A Large Collection of Real-World Addresses for Data Cleaning Benchmarking,'' arXiv:2606.31983, 2026.
+
+\bibitem{imputationbench} A.~D.~Mangussi, R.~C.~Pereira, A.~C.~Lorena, and P.~H.~Abreu, ``Large Language Models for Missing Data Imputation: Understanding Behavior, Hallucination Effects, and Control Mechanisms,'' arXiv:2603.22332, 2026.
+
+\bibitem{zhou2026survey} W.~Zhou, J.~Zhou, H.~Wang, Z.~Li, Q.~He, S.~Han, et al., ``Can LLMs Clean Up Your Mess? A Survey of Application-Ready Data Preparation with LLMs,'' arXiv:2601.17058, 2026.
+
+\bibitem{debate} C.~Parmar, A.~Mehta, H.~Wu, J.~Ramamurthy, and S.~Medhekar, ``When Helping Hurts and How to Fix It: Multi-Agent Debate for Data Cleaning,'' arXiv:2606.02866, 2026.
+
+\bibitem{autodcworkflow} L.~Li, L.~Fang, B.~Lud\"ascher, and V.~I.~Torvik, ``AutoDCWorkflow: LLM-based Data Cleaning Workflow Auto-Generation and Benchmark,'' Findings of EMNLP 2025, pp.~7766--7780.
+
+\bibitem{tabpfn} N.~Hollmann, S.~M\"uller, L.~Purucker, A.~Krishnakumar, M.~Hoo, R.~T.~Schirrmeister, and F.~Hutter, ``Accurate Predictions on Small Data with a Tabular Foundation Model,'' Nature 637, pp.~319--326, 2025.
+
+\end{thebibliography}
+
+\end{document}
